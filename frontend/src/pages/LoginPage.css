@@ -1,0 +1,133 @@
+
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+  background:
+    radial-gradient(circle at 15% 15%, rgba(139, 92, 246, 0.12), transparent 35%),
+    radial-gradient(circle at 85% 85%, rgba(99, 102, 241, 0.12), transparent 35%),
+    #f8f7fc;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 44px 40px;
+  background: #ffffff;
+  border: 1px solid #ece9f5;
+  border-radius: 22px;
+  box-shadow: 0 20px 70px rgba(43, 34, 75, 0.09);
+}
+
+.login-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: #242033;
+  font-size: 25px;
+  font-weight: 750;
+  letter-spacing: -1px;
+  text-decoration: none;
+}
+
+.login-brand > span:last-child > span {
+  color: #8b5cf6;
+}
+
+.login-brand-mark {
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  color: white;
+  font-size: 21px;
+  font-weight: 700;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #8b5cf6, #6366f1);
+}
+
+.login-heading {
+  margin-top: 48px;
+}
+
+.login-eyebrow {
+  color: #8b5cf6;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 1.8px;
+}
+
+.login-heading h1 {
+  margin: 12px 0 9px;
+  color: #242033;
+  font-size: 34px;
+  font-weight: 750;
+  letter-spacing: -1.3px;
+}
+
+.login-heading p {
+  margin: 0;
+  color: #777387;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.login-error {
+  margin-top: 25px;
+  padding: 12px 14px;
+  color: #be3144;
+  background: #fff0f1;
+  border: 1px solid #ffd8dc;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.google-login-wrapper {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 34px;
+}
+
+.login-footer {
+  margin: 28px 0 0;
+  color: #9691a4;
+  font-size: 11px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.login-home-link {
+  display: block;
+  margin: 24px auto 0;
+  padding: 8px 12px;
+  color: #777387;
+  background: transparent;
+  border: none;
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.login-home-link:hover {
+  color: #8b5cf6;
+}
+
+@media (max-width: 480px) {
+  .login-card {
+    padding: 34px 23px;
+    border-radius: 18px;
+  }
+
+  .login-heading {
+    margin-top: 38px;
+  }
+
+  .login-heading h1 {
+    font-size: 29px;
+  }
+}

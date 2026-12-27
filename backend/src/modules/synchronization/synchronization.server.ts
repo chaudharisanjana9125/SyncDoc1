@@ -434,10 +434,3 @@ export function attachSynchronization(server: Server): void {
     });
   });
 }
-
-
-
-
-
-
-

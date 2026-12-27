@@ -1,6 +1,10 @@
 
 import mongoose, { Schema } from "mongoose";
-import type { ASTNodeType } from "./ast.types.js";
+import type {
+  ASTMark,
+  ASTNodeType,
+  ASTTextSegment,
+} from "./ast.types.js";
 
 interface StoredASTNode {
   id: string;
@@ -9,6 +13,12 @@ interface StoredASTNode {
   level?: number;
   language?: string;
   ordered?: boolean;
+  alignment?: "left" | "center" | "right" | "justify";
+  paragraphStyle?: "normal" | "title" | "subtitle";
+  indent?: number;
+  lineHeight?: string;
+  marks?: ASTMark[];
+  segments?: ASTTextSegment[];
   children?: StoredASTNode[];
 }
 
@@ -17,6 +27,52 @@ export interface ASTDocumentRecord {
   title: string;
   nodes: StoredASTNode[];
 }
+
+const astMarkSchema = new Schema(
+  {
+    type: {
+      type: String,
+      enum: [
+        "bold",
+        "italic",
+        "underline",
+        "strike",
+        "textStyle",
+        "highlight",
+      ],
+      required: true,
+    },
+    attrs: {
+      color: { type: String, default: undefined },
+      backgroundColor: { type: String, default: undefined },
+    fontFamily: { type: String, default: undefined },
+      fontSize: { type: String, default: undefined },
+      lineHeight: { type: String, default: undefined },
+    },
+  },
+  {
+    _id: false,
+    strict: true,
+  }
+);
+
+const astTextSegmentSchema = new Schema(
+  {
+    text: {
+      type: String,
+      required: true,
+    },
+
+    marks: {
+      type: [astMarkSchema],
+      default: undefined,
+    },
+  },
+  {
+    _id: false,
+    strict: true,
+  }
+);
 
 const astNodeSchema = new Schema<StoredASTNode>(
   {
@@ -46,6 +102,34 @@ const astNodeSchema = new Schema<StoredASTNode>(
     },
     ordered: {
       type: Boolean,
+      default: undefined,
+    },
+    alignment: {
+      type: String,
+      enum: ["left", "center", "right", "justify"],
+      default: undefined,
+    },
+    paragraphStyle: {
+      type: String,
+      enum: ["normal", "title", "subtitle"],
+      default: undefined,
+    },
+    indent: {
+      type: Number,
+      min: 0,
+      max: 8,
+      default: undefined,
+    },
+    lineHeight: {
+      type: String,
+      default: undefined,
+    },
+    marks: {
+      type: [astMarkSchema],
+      default: undefined,
+    },
+    segments: {
+      type: [astTextSegmentSchema],
       default: undefined,
     },
   },
@@ -199,6 +283,7 @@ astDocumentSchema.pre("save", function () {
 
   traceBlockRelationships(this.nodes);
 });
+
 export const ASTDocumentModel = mongoose.model<ASTDocumentRecord>(
   "ASTDocument",
   astDocumentSchema

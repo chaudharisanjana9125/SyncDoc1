@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   createASTDocument,
   getASTDocument,
+  getAllASTDocuments,
   updateASTDocument,
   deleteASTDocument,
 } from "./services/ast-document.service.js";
@@ -12,7 +13,27 @@ import {
 
 const router = Router();
 
-// Create a new document with request validation.
+// Get all documents, newest updated first.
+router.get("/", async (_req, res) => {
+  try {
+    const documents = await getAllASTDocuments();
+
+    res.status(200).json({
+      success: true,
+      data: documents,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to fetch documents";
+
+    res.status(500).json({
+      success: false,
+      message,
+    });
+  }
+});
+
+// Create a new document.
 router.post("/", async (req, res) => {
   const validation = createASTDocumentSchema.safeParse(req.body);
 
@@ -67,7 +88,7 @@ router.get("/:documentId", async (req, res) => {
   }
 });
 
-// Update a document with request validation.
+// Update a document.
 router.put("/:documentId", async (req, res) => {
   const validation = updateASTDocumentSchema.safeParse(req.body);
 
