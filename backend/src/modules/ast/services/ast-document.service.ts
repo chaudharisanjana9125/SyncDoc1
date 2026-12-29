@@ -32,6 +32,23 @@ export const getASTDocument = async (
   return document;
 };
 
+export const updateASTDocumentTitle = async (
+  documentId: string,
+  title: string
+) => {
+  const document = await ASTDocumentModel.findOne({
+    documentId,
+  });
+
+  if (!document) {
+    throw new Error("Document not found");
+  }
+
+  document.title = title;
+
+  return await document.save();
+};
+
 export const updateASTDocument = async (
   documentId: string,
   updates: Pick<ASTDocument, "title" | "nodes">

@@ -42,6 +42,16 @@ function tiptapMarksToAST(marks: JSONContent["marks"]): ASTMark[] {
           },
         }];
 
+      case "link":
+        return [{
+          type: "link",
+          attrs: {
+            ...(mark.attrs?.href ? { href: String(mark.attrs.href) } : {}),
+            ...(mark.attrs?.target ? { target: String(mark.attrs.target) } : {}),
+            ...(mark.attrs?.rel ? { rel: String(mark.attrs.rel) } : {}),
+          },
+        }];
+
       default:
         return [];
     }
@@ -101,6 +111,16 @@ function astMarksToTiptap(marks?: ASTMark[]): NonNullable<JSONContent["marks"]> 
           },
         };
 
+      case "link":
+        return {
+          type: "link",
+          attrs: {
+            href: mark.attrs?.href ?? null,
+            target: mark.attrs?.target ?? null,
+            rel: mark.attrs?.rel ?? null,
+          },
+        };
+
       default:
         return { type: mark.type };
     }
@@ -142,138 +162,259 @@ function getFormattingAttrs(node: ASTNode) {
   };
 }
 
-export function tiptapToAST(content: JSONContent): ASTNode[] {
-  const nodes: ASTNode[] = [];
+function convertListItem(node: JSONContent): ASTNode {
+  const paragraph = node.content?.find((item) => item.type === "paragraph");
+  const data = paragraph
+    ? getNodeTextData(paragraph)
+    : { text: getText(node), segments: getSegments(node) };
 
-  for (const node of content.content ?? []) {
-    const id = createId();
+  return {
+    id: createId(),
+    type: "listItem",
+    ...data,
+  };
+}
 
-    switch (node.type) {
-      case "heading": {
-        nodes.push({
-          id,
-          type: "heading",
-          ...getNodeTextData(node),
-          level: Math.min(6, Math.max(1, Number(node.attrs?.level ?? 1))) as
-            1 | 2 | 3 | 4 | 5 | 6,
-        });
-        break;
-      }
+function convertNode(node: JSONContent): ASTNode | null {
+  const id = createId();
 
-      case "paragraph":
-      case "blockquote": {
-        nodes.push({
-          id,
-          type: node.type === "blockquote" ? "quote" : "paragraph",
-          ...getNodeTextData(node),
-        });
-        break;
-      }
+  switch (node.type) {
+    case "heading":
+      return {
+        id,
+        type: "heading",
+        ...getNodeTextData(node),
+        level: Math.min(6, Math.max(1, Number(node.attrs?.level ?? 1))) as
+          1 | 2 | 3 | 4 | 5 | 6,
+      };
 
-      case "codeBlock":
-        nodes.push({
-          id,
-          type: "code",
-          text: getText(node),
-          language: String(node.attrs?.language ?? "plaintext"),
-        });
-        break;
+    case "paragraph":
+      return {
+        id,
+        type: "paragraph",
+        ...getNodeTextData(node),
+      };
 
-      case "bulletList":
-      case "orderedList": {
-        const children: ASTNode[] = (node.content ?? [])
-          .filter((child) => child.type === "listItem")
-          .map((child) => {
-            const paragraph = child.content?.find(
-              (item) => item.type === "paragraph"
-            );
-            const data = paragraph
-              ? getNodeTextData(paragraph)
-              : { text: getText(child), segments: getSegments(child) };
+    case "blockquote": {
+      const paragraph = node.content?.find((item) => item.type === "paragraph");
+      const data = paragraph
+        ? getNodeTextData(paragraph)
+        : getNodeTextData(node);
 
-            return {
-              id: createId(),
-              type: "listItem" as const,
-              ...data,
-            };
-          });
-
-        nodes.push({
-          id,
-          type: "list",
-          ordered: node.type === "orderedList",
-          children: children as Extract<ASTNode, { type: "listItem" }>[],
-        });
-        break;
-      }
-
-      default:
-        break;
+      return {
+        id,
+        type: "quote",
+        ...data,
+      };
     }
-  }
 
-  return nodes;
+    case "codeBlock":
+      return {
+        id,
+        type: "code",
+        text: getText(node),
+        language: String(node.attrs?.language ?? "plaintext"),
+      };
+
+    case "bulletList":
+    case "orderedList":
+      return {
+        id,
+        type: "list",
+        ordered: node.type === "orderedList",
+        children: (node.content ?? [])
+          .filter((child) => child.type === "listItem")
+          .map(convertListItem),
+      };
+
+    case "image":
+      return {
+        id,
+        type: "image",
+        src: String(node.attrs?.src ?? ""),
+        ...(node.attrs?.alt ? { alt: String(node.attrs.alt) } : {}),
+        ...(node.attrs?.title ? { title: String(node.attrs.title) } : {}),
+        ...(node.attrs?.width ? { width: String(node.attrs.width) } : {}),
+      };
+
+    case "horizontalRule":
+      return {
+        id,
+        type: "horizontalRule",
+      };
+
+    case "table":
+      return {
+        id,
+        type: "table",
+        children: (node.content ?? [])
+          .map(convertNode)
+          .filter((child): child is ASTNode => child !== null),
+      };
+
+    case "tableRow":
+      return {
+        id,
+        type: "tableRow",
+        children: (node.content ?? [])
+          .map(convertNode)
+          .filter((child): child is ASTNode => child !== null),
+      };
+
+    case "tableCell":
+    case "tableHeader":
+      return {
+        id,
+        type: "tableCell",
+        header: node.type === "tableHeader",
+        ...(Number(node.attrs?.colspan) > 1
+          ? { colspan: Number(node.attrs?.colspan) }
+          : {}),
+        ...(Number(node.attrs?.rowspan) > 1
+          ? { rowspan: Number(node.attrs?.rowspan) }
+          : {}),
+        children: (node.content ?? [])
+          .map(convertNode)
+          .filter((child): child is ASTNode => child !== null),
+      };
+
+    case "taskList":
+      return {
+        id,
+        type: "taskList",
+        children: (node.content ?? [])
+          .filter((child) => child.type === "taskItem")
+          .map((child): ASTNode => ({
+            id: createId(),
+            type: "taskItem",
+            checked: Boolean(child.attrs?.checked),
+            children: (child.content ?? [])
+              .map(convertNode)
+              .filter((item): item is ASTNode => item !== null),
+          })),
+      };
+
+    default:
+      return null;
+  }
+}
+
+export function tiptapToAST(content: JSONContent): ASTNode[] {
+  return (content.content ?? [])
+    .map(convertNode)
+    .filter((node): node is ASTNode => node !== null);
+}
+
+function astNodeToTiptap(node: ASTNode): JSONContent {
+  switch (node.type) {
+    case "heading":
+      return {
+        type: "heading",
+        attrs: {
+          level: node.level ?? 1,
+          ...getFormattingAttrs(node),
+        },
+        content: segmentsToTiptap(node.segments, node.text, node.marks),
+      };
+
+    case "paragraph":
+      return {
+        type: "paragraph",
+        attrs: getFormattingAttrs(node),
+        content: segmentsToTiptap(node.segments, node.text, node.marks),
+      };
+
+    case "quote":
+      return {
+        type: "blockquote",
+        content: [{
+          type: "paragraph",
+          attrs: getFormattingAttrs(node),
+          content: segmentsToTiptap(node.segments, node.text, node.marks),
+        }],
+      };
+
+    case "code":
+      return {
+        type: "codeBlock",
+        attrs: { language: node.language ?? "plaintext" },
+        content: node.text ? [{ type: "text", text: node.text }] : [],
+      };
+
+    case "list":
+      return {
+        type: node.ordered ? "orderedList" : "bulletList",
+        content: (node.children ?? []).map((child) => ({
+          type: "listItem",
+          content: [{
+            type: "paragraph",
+            attrs: getFormattingAttrs(child),
+            content: segmentsToTiptap(child.segments, child.text, child.marks),
+          }],
+        })),
+      };
+
+    case "listItem":
+      return {
+        type: "paragraph",
+        attrs: getFormattingAttrs(node),
+        content: segmentsToTiptap(node.segments, node.text, node.marks),
+      };
+
+    case "image":
+      return {
+        type: "image",
+        attrs: {
+          src: node.src ?? "",
+          alt: node.alt ?? null,
+          title: node.title ?? null,
+          ...(node.width ? { width: node.width } : {}),
+        },
+      };
+
+    case "horizontalRule":
+      return { type: "horizontalRule" };
+
+    case "table":
+      return {
+        type: "table",
+        content: (node.children ?? []).map(astNodeToTiptap),
+      };
+
+    case "tableRow":
+      return {
+        type: "tableRow",
+        content: (node.children ?? []).map(astNodeToTiptap),
+      };
+
+    case "tableCell":
+      return {
+        type: node.header ? "tableHeader" : "tableCell",
+        attrs: {
+          colspan: node.colspan ?? 1,
+          rowspan: node.rowspan ?? 1,
+        },
+        content: (node.children ?? []).map(astNodeToTiptap),
+      };
+
+    case "taskList":
+      return {
+        type: "taskList",
+        content: (node.children ?? []).map(astNodeToTiptap),
+      };
+
+    case "taskItem":
+      return {
+        type: "taskItem",
+        attrs: { checked: Boolean(node.checked) },
+        content: (node.children ?? []).map(astNodeToTiptap),
+      };
+  }
 }
 
 export function astToTiptap(nodes: ASTNode[]): JSONContent {
   return {
     type: "doc",
-    content: nodes.map((node): JSONContent => {
-      switch (node.type) {
-        case "heading":
-          return {
-            type: "heading",
-            attrs: {
-              level: node.level,
-              ...getFormattingAttrs(node),
-            },
-            content: segmentsToTiptap(node.segments, node.text, node.marks),
-          };
-
-        case "paragraph":
-          return {
-            type: "paragraph",
-            attrs: getFormattingAttrs(node),
-            content: segmentsToTiptap(node.segments, node.text, node.marks),
-          };
-
-        case "quote":
-          return {
-            type: "blockquote",
-            content: [{
-              type: "paragraph",
-              attrs: getFormattingAttrs(node),
-              content: segmentsToTiptap(node.segments, node.text, node.marks),
-            }],
-          };
-
-        case "code":
-          return {
-            type: "codeBlock",
-            attrs: { language: node.language },
-            content: node.text ? [{ type: "text", text: node.text }] : [],
-          };
-
-        case "list":
-          return {
-            type: node.ordered ? "orderedList" : "bulletList",
-            content: (node.children ?? []).map((child) => ({
-              type: "listItem",
-              content: [{
-                type: "paragraph",
-                attrs: getFormattingAttrs(child),
-                content: segmentsToTiptap(child.segments, child.text, child.marks),
-              }],
-            })),
-          };
-
-        case "listItem":
-          return {
-            type: "paragraph",
-            attrs: getFormattingAttrs(node),
-            content: segmentsToTiptap(node.segments, node.text, node.marks),
-          };
-      }
-    }),
+    content: nodes.map(astNodeToTiptap),
   };
 }

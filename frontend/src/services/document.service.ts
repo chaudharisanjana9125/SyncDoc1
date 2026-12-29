@@ -1,4 +1,3 @@
-
 export interface ASTMark {
   type:
     | "bold"
@@ -6,13 +5,17 @@ export interface ASTMark {
     | "underline"
     | "strike"
     | "textStyle"
-    | "highlight";
+    | "highlight"
+    | "link";
   attrs?: {
     color?: string;
     backgroundColor?: string;
     fontFamily?: string;
     fontSize?: string;
     lineHeight?: string;
+    href?: string;
+    target?: string;
+    rel?: string;
   };
 }
 
@@ -23,7 +26,20 @@ export interface ASTTextSegment {
 
 export interface ASTNode {
   id: string;
-  type: "heading" | "paragraph" | "code" | "list" | "listItem" | "quote";
+  type:
+    | "heading"
+    | "paragraph"
+    | "code"
+    | "list"
+    | "listItem"
+    | "quote"
+    | "image"
+    | "horizontalRule"
+    | "table"
+    | "tableRow"
+    | "tableCell"
+    | "taskList"
+    | "taskItem";
   text?: string;
   level?: number;
   language?: string;
@@ -34,6 +50,14 @@ export interface ASTNode {
   lineHeight?: string;
   marks?: ASTMark[];
   segments?: ASTTextSegment[];
+  src?: string;
+  alt?: string;
+  title?: string;
+  width?: string;
+  header?: boolean;
+  colspan?: number;
+  rowspan?: number;
+  checked?: boolean;
   children?: ASTNode[];
 }
 
@@ -87,6 +111,12 @@ export const documentService = {
       body: JSON.stringify(document),
     }),
 
+  updateTitle: (documentId: string, title: string) =>
+    request<ASTDocument>(`/${encodeURIComponent(documentId)}/title`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+
   update: (
     documentId: string,
     updates: Pick<ASTDocument, "title" | "nodes">
@@ -95,7 +125,6 @@ export const documentService = {
       method: "PUT",
       body: JSON.stringify(updates),
     }),
-
   delete: (documentId: string) =>
     request<{ success: boolean; message: string }>(
       `/${encodeURIComponent(documentId)}`,

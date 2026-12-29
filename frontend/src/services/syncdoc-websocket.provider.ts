@@ -1,0 +1,338 @@
+import * as Y from "yjs";
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
+import * as encoding from "lib0/encoding";
+import * as decoding from "lib0/decoding";
+import * as syncProtocol from "y-protocols/sync";
+
+export type SyncConnectionStatus =
+  | "connecting"
+  | "connected"
+  | "disconnected"
+  | "error";
+
+type StatusHandler = (
+  status: SyncConnectionStatus,
+  message?: string
+) => void;
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(index, index + chunkSize)
+    );
+  }
+
+  return btoa(binary);
+}
+
+function fromBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return bytes;
+}
+
+export class SyncDocWebSocketProvider {
+  readonly awareness: Awareness;
+
+  private socket: WebSocket | null = null;
+  private initialized = false;
+  private registered = false;
+  private destroyed = false;
+  private pendingMessages: ArrayBuffer[] = [];
+  private seedState: Uint8Array | null = null;
+
+  readonly documentId: string;
+  readonly doc: Y.Doc;
+  private readonly onStatus?: StatusHandler;
+
+  constructor(
+    documentId: string,
+    doc: Y.Doc,
+    onStatus?: StatusHandler
+  ) {
+    this.documentId = documentId;
+    this.doc = doc;
+    this.onStatus = onStatus;
+    this.awareness = new Awareness(doc);
+
+    this.doc.on("update", this.handleDocumentUpdate);
+    this.awareness.on("update", this.handleAwarenessUpdate);
+  }
+
+  connect(seedState: Uint8Array): void {
+    if (this.destroyed || this.socket) return;
+
+    const token = sessionStorage.getItem("syncdoc_token");
+
+    if (!token) {
+      this.onStatus?.("error", "Your login session is missing. Please sign in again.");
+      return;
+    }
+
+    this.seedState = seedState;
+    this.initialized = false;
+    this.registered = false;
+    this.pendingMessages = [];
+
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const url =
+      `${protocol}//${window.location.host}/sync/` +
+      `${encodeURIComponent(this.documentId)}?token=${encodeURIComponent(token)}`;
+
+    this.onStatus?.("connecting");
+
+    const socket = new WebSocket(url);
+    socket.binaryType = "arraybuffer";
+    this.socket = socket;
+
+    socket.onopen = () => {
+      if (this.destroyed || this.socket !== socket) return;
+
+      socket.send(JSON.stringify({
+        type: "initialize",
+        state: toBase64(this.seedState ?? new Uint8Array()),
+      }));
+    };
+
+    socket.onmessage = (event: MessageEvent) => {
+      if (this.destroyed || this.socket !== socket) return;
+
+      if (typeof event.data === "string") {
+        this.handleJsonMessage(event.data);
+        return;
+      }
+
+      if (event.data instanceof ArrayBuffer) {
+        if (!this.initialized) {
+          this.pendingMessages.push(event.data);
+        } else {
+          this.handleBinaryMessage(event.data);
+        }
+      }
+    };
+
+    socket.onerror = () => {
+      this.onStatus?.("error", "Unable to connect to document synchronization.");
+    };
+
+    socket.onclose = () => {
+      if (this.socket === socket) {
+        this.socket = null;
+      }
+
+      this.initialized = false;
+      this.registered = false;
+
+      if (!this.destroyed) {
+        this.onStatus?.("disconnected");
+      }
+    };
+  }
+
+  private handleJsonMessage(rawMessage: string): void {
+    let message: Record<string, unknown>;
+
+    try {
+      message = JSON.parse(rawMessage) as Record<string, unknown>;
+    } catch {
+      this.onStatus?.("error", "The synchronization server sent an invalid message.");
+      return;
+    }
+
+    if (message.type === "registered") {
+      this.registered = true;
+      this.sendLocalAwareness();
+      return;
+    }
+
+    if (message.type === "awareness" && typeof message.update === "string") {
+      try {
+        applyAwarenessUpdate(
+          this.awareness,
+          fromBase64(message.update),
+          this.socket
+        );
+      } catch {
+        this.onStatus?.("error", "Unable to process collaborator presence.");
+      }
+
+      return;
+    }
+
+    if (message.type === "initialize-result") {
+      if (typeof message.state !== "string") {
+        this.onStatus?.(
+          "error",
+          typeof message.message === "string"
+            ? message.message
+            : "The server did not return the document state."
+        );
+        return;
+      }
+
+      try {
+        // The server's state is authoritative, whether it accepted our seed
+        // or returned an already-persisted collaborative document.
+        Y.applyUpdate(this.doc, fromBase64(message.state), this);
+
+        this.initialized = true;
+        this.onStatus?.("connected");
+
+        const queuedMessages = this.pendingMessages;
+        this.pendingMessages = [];
+
+        for (const binaryMessage of queuedMessages) {
+          this.handleBinaryMessage(binaryMessage);
+        }
+
+        this.sendLocalAwareness();
+      } catch {
+        this.onStatus?.("error", "Unable to initialize the collaborative document.");
+      }
+
+      return;
+    }
+
+    if (message.type === "error") {
+      this.onStatus?.(
+        "error",
+        typeof message.message === "string"
+          ? message.message
+          : "The synchronization server reported an error."
+      );
+    }
+  }
+
+  private handleBinaryMessage(data: ArrayBuffer): void {
+    if (!this.socket || !this.initialized) return;
+
+    try {
+      const decoder = decoding.createDecoder(new Uint8Array(data));
+      const messageType = decoding.readVarUint(decoder);
+
+      // The current backend supports the Yjs sync protocol.
+      if (messageType !== 0) return;
+
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, 0);
+
+      syncProtocol.readSyncMessage(
+        decoder,
+        encoder,
+        this.doc,
+        this.socket
+      );
+
+      if (encoding.length(encoder) > 1 && this.socket.readyState === WebSocket.OPEN) {
+        this.socket.send(encoding.toUint8Array(encoder));
+      }
+    } catch {
+      this.onStatus?.("error", "Unable to process a document synchronization update.");
+    }
+  }
+
+  private readonly handleDocumentUpdate = (
+    update: Uint8Array,
+    origin: unknown
+  ): void => {
+    if (
+      origin === this ||
+      origin === this.socket ||
+      !this.initialized ||
+      !this.socket ||
+      this.socket.readyState !== WebSocket.OPEN
+    ) {
+      return;
+    }
+
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, 0);
+    syncProtocol.writeUpdate(encoder, update);
+
+    this.socket.send(encoding.toUint8Array(encoder));
+  };
+
+  private readonly handleAwarenessUpdate = (
+    changes: {
+      added: number[];
+      updated: number[];
+      removed: number[];
+    },
+    origin: unknown
+  ): void => {
+    if (origin === this.socket || origin === this) return;
+
+    const changedClients = [
+      ...changes.added,
+      ...changes.updated,
+      ...changes.removed,
+    ];
+
+    if (changedClients.length === 0) return;
+
+    const socket = this.socket;
+
+    if (
+      !this.initialized ||
+      !this.registered ||
+      !socket ||
+      socket.readyState !== WebSocket.OPEN
+    ) {
+      return;
+    }
+
+    const update = encodeAwarenessUpdate(this.awareness, changedClients);
+
+    socket.send(JSON.stringify({
+      type: "awareness",
+      update: toBase64(update),
+    }));
+  };
+
+  private sendLocalAwareness(): void {
+    const socket = this.socket;
+
+    if (
+      !this.initialized ||
+      !this.registered ||
+      !socket ||
+      socket.readyState !== WebSocket.OPEN
+    ) {
+      return;
+    }
+
+    const clientId = this.doc.clientID;
+    const update = encodeAwarenessUpdate(this.awareness, [clientId]);
+
+    socket.send(JSON.stringify({
+      type: "awareness",
+      update: toBase64(update),
+    }));
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+
+    this.destroyed = true;
+    this.doc.off("update", this.handleDocumentUpdate);
+    this.awareness.off("update", this.handleAwarenessUpdate);
+
+    if (this.socket) {
+      this.socket.onclose = null;
+      this.socket.close();
+      this.socket = null;
+    }
+
+    this.pendingMessages = [];
+    this.awareness.destroy();
+    this.doc.destroy();
+  }
+}

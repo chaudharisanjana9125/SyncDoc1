@@ -56,8 +56,8 @@ function DashboardPage() {
 
   const loadDocuments = async () => {
     try {
-      setError("");
       const result = await documentService.getAll();
+      setError("");
       setDocuments(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load documents.");
@@ -67,7 +67,27 @@ function DashboardPage() {
   };
 
   useEffect(() => {
-    void loadDocuments();
+    let cancelled = false;
+
+    documentService.getAll()
+      .then((result) => {
+        if (cancelled) return;
+        setError("");
+        setDocuments(result);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(
+          err instanceof Error ? err.message : "Unable to load documents."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
