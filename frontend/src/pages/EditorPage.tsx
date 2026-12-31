@@ -93,6 +93,11 @@ export default function EditorPage() {
           setSyncError(message || "Collaboration connection failed.");
           setError(message || "Collaboration connection failed.");
           setLoading(false);
+        } else if (status === "disconnected" && !loadedRef.current) {
+          const disconnectMessage = "Connection closed before the document finished loading. Please check the backend server and try again.";
+          setSyncError(disconnectMessage);
+          setError(disconnectMessage);
+          setLoading(false);
         }
       }
     );
@@ -156,7 +161,7 @@ export default function EditorPage() {
 
   const editor = useEditor({
     extensions: [
-  StarterKit,
+  StarterKit.configure({ link: false, underline: false, undoRedo: false }),
   Image.configure({
     inline: false,
     allowBase64: true,
@@ -620,10 +625,26 @@ export default function EditorPage() {
       }
     };
 
-    const element = editor.view.dom;
-    element.addEventListener("keydown", handleShortcuts);
+    let attachedElement: HTMLElement | null = null;
 
-    return () => element.removeEventListener("keydown", handleShortcuts);
+    const attachShortcuts = () => {
+      if (editor.isDestroyed || !editor.isInitialized) return;
+
+      const element = editor.view.dom;
+      if (attachedElement === element) return;
+
+      attachedElement?.removeEventListener("keydown", handleShortcuts);
+      attachedElement = element;
+      element.addEventListener("keydown", handleShortcuts);
+    };
+
+    editor.on("create", attachShortcuts);
+    attachShortcuts();
+
+    return () => {
+      editor.off("create", attachShortcuts);
+      attachedElement?.removeEventListener("keydown", handleShortcuts);
+    };
   }, [editor, saveNow, findReplace, addLink]);
 
   function importTextFile(event: React.ChangeEvent<HTMLInputElement>) {
