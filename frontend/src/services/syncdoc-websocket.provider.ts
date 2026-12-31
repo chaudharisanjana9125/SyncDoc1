@@ -44,6 +44,7 @@ export class SyncDocWebSocketProvider {
 
   private socket: WebSocket | null = null;
   private initialized = false;
+  private readOnly = false;
   private registered = false;
   private destroyed = false;
   private pendingMessages: ArrayBuffer[] = [];
@@ -65,6 +66,10 @@ export class SyncDocWebSocketProvider {
 
     this.doc.on("update", this.handleDocumentUpdate);
     this.awareness.on("update", this.handleAwarenessUpdate);
+  }
+
+  setReadOnly(readOnly: boolean): void {
+    this.readOnly = readOnly;
   }
 
   connect(seedState: Uint8Array): void {
@@ -246,6 +251,7 @@ export class SyncDocWebSocketProvider {
     if (
       origin === this ||
       origin === this.socket ||
+      this.readOnly ||
       !this.initialized ||
       !this.socket ||
       this.socket.readyState !== WebSocket.OPEN

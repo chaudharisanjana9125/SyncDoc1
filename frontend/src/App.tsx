@@ -4,6 +4,8 @@ import {
   Routes,
   Route,
   useNavigate,
+  useLocation,
+  useParams,
   Navigate,
 } from "react-router-dom";
 import EditorPage from "./pages/EditorPage";
@@ -14,6 +16,8 @@ import {
   ArrowUpRight,
   Bell,
   Check,
+  Copy,
+  Link2,
   ChevronDown,
   Clock3,
   FilePlus2,
@@ -43,6 +47,7 @@ type NavigationItem = "Dashboard" | "My Documents" | "Shared Documents" | "Setti
 function DashboardPage() {
   const navigate = useNavigate();
   const [documents, setDocuments] = useState<ASTDocument[]>([]);
+  const [sharedDocuments, setSharedDocuments] = useState<ASTDocument[]>([]);
   const [activePage, setActivePage] = useState<NavigationItem>("Dashboard");
   const [search, setSearch] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -50,6 +55,10 @@ function DashboardPage() {
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [sharingDocument, setSharingDocument] = useState<ASTDocument | null>(null);
+  const [invitationRole, setInvitationRole] = useState<"editor" | "viewer">("editor");
+  const [invitation, setInvitation] = useState<Awaited<ReturnType<typeof documentService.createInvitation>> | null>(null);
+  const [creatingInvitation, setCreatingInvitation] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -69,17 +78,31 @@ function DashboardPage() {
   useEffect(() => {
     let cancelled = false;
 
-    documentService.getAll()
-      .then((result) => {
+    Promise.allSettled([documentService.getAll(), documentService.getShared()])
+      .then(([ownedResult, sharedResult]) => {
         if (cancelled) return;
-        setError("");
-        setDocuments(result);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(
-          err instanceof Error ? err.message : "Unable to load documents."
-        );
+
+        if (ownedResult.status === "fulfilled") {
+          setDocuments(ownedResult.value);
+        } else {
+          setDocuments([]);
+        }
+
+        if (sharedResult.status === "fulfilled") {
+          setSharedDocuments(sharedResult.value);
+        } else {
+          setSharedDocuments([]);
+        }
+
+        const failures = [ownedResult, sharedResult]
+          .filter((result) => result.status === "rejected")
+          .map((result) =>
+            result.reason instanceof Error
+              ? result.reason.message
+              : "Unable to load documents."
+          );
+
+        setError(failures.join(" "));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -100,6 +123,23 @@ function DashboardPage() {
     );
   }, [documents, search]);
 
+  const handleCreateInvitation = async () => {
+    if (!sharingDocument) return;
+    try {
+      setCreatingInvitation(true);
+      setError("");
+      const result = await documentService.createInvitation(
+        sharingDocument.documentId,
+        invitationRole
+      );
+      setInvitation(result);
+      setNotice("Invitation link generated successfully.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to generate invitation.");
+    } finally {
+      setCreatingInvitation(false);
+    }
+  };
   const handleCreateDocument = async () => {
     const title = newTitle.trim();
 
@@ -150,7 +190,7 @@ function DashboardPage() {
   ];
 
   const displayedDocuments =
-    activePage === "Shared Documents" ? [] : filteredDocuments;
+    activePage === "Shared Documents" ? sharedDocuments.filter((document) => document.title.toLowerCase().includes(search.toLowerCase())) : filteredDocuments;
 
   return (
     <div className="app-shell">
@@ -271,11 +311,52 @@ function DashboardPage() {
                   <p>Documents shared with you and your collaborators.</p>
                 </div>
               </div>
-              <div className="empty-state">
-                <div className="empty-icon"><Share2 size={27} /></div>
-                <h3>No shared documents yet</h3>
-                <p>Shared documents will appear here when collaboration and sharing are connected.</p>
-              </div>
+              {loading ? (
+                <div className="loading-state">
+                  <LoaderCircle className="spin" size={25} />
+                  <span>Loading shared documents...</span>
+                </div>
+              ) : sharedDocuments.filter((document) =>
+                  document.title.toLowerCase().includes(search.toLowerCase())
+                ).length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon"><Share2 size={27} /></div>
+                  <h3>No shared documents yet</h3>
+                  <p>Documents shared with your account will appear here.</p>
+                </div>
+              ) : (
+                <div className="document-grid">
+                  {sharedDocuments
+                    .filter((document) =>
+                      document.title.toLowerCase().includes(search.toLowerCase())
+                    )
+                    .map((document) => (
+                      <article
+                        className="document-card"
+                        key={document.documentId}
+                        onClick={() => navigate(`/documents/${document.documentId}`)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            navigate(`/documents/${document.documentId}`);
+                          }
+                        }}
+                      >
+                        <div className="document-card-icon">
+                          <FileText size={22} />
+                        </div>
+                        <h3>{document.title}</h3>
+                        <p>Shared with you · {document.accessRole ?? "viewer"}</p>
+                        <small>
+                          Updated {document.updatedAt
+                            ? new Date(document.updatedAt).toLocaleDateString()
+                            : "recently"}
+                        </small>
+                      </article>
+                    ))}
+                </div>
+              )}
             </section>
           ) : (
             <>
@@ -380,6 +461,19 @@ function DashboardPage() {
                           <div className="document-icon"><FileText size={21} /></div>
                           <button
                             className="card-menu"
+                            title="Share document"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setInvitation(null);
+                              setError("");
+                              setInvitationRole("editor");
+                              setSharingDocument(document);
+                            }}
+                          >
+                            <Share2 size={16} />
+                          </button>
+                          <button
+                            className="card-menu"
                             title="Delete document"
                             onClick={(event) => {
   event.stopPropagation();
@@ -410,6 +504,57 @@ function DashboardPage() {
         </footer>
       </main>
 
+
+      {sharingDocument && (
+        <div className="modal-backdrop" onClick={() => setSharingDocument(null)}>
+          <div className="create-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-heading">
+              <div className="modal-icon"><Share2 size={21} /></div>
+              <button className="icon-button" onClick={() => setSharingDocument(null)}><X size={19} /></button>
+            </div>
+            <h2>Share document</h2>
+            <p>Invite people to collaborate on <strong>{sharingDocument.title}</strong>.</p>
+
+            <label className="modal-label" htmlFor="invitation-role">Permission</label>
+            <select
+              id="invitation-role"
+              className="modal-input"
+              value={invitationRole}
+              onChange={(event) => {
+                setInvitationRole(event.target.value as "editor" | "viewer");
+                setInvitation(null);
+              }}
+            >
+              <option value="editor">Editor — can edit document</option>
+              <option value="viewer">Viewer — can only view document</option>
+            </select>
+
+            {invitation && (
+              <div className="invitation-result">
+                <p>Invitation link (expires {new Date(invitation.expiresAt).toLocaleDateString()})</p>
+                <input className="modal-input" readOnly value={`${window.location.origin}/invite/${invitation.token}`} />
+                <div className="modal-actions">
+                  <button className="secondary-button" onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/invite/${invitation.token}`)}>
+                    <Link2 size={16} /> Copy link
+                  </button>
+                  <button className="secondary-button" onClick={() => void navigator.clipboard.writeText(invitation.token)}>
+                    <Copy size={16} /> Copy code
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {error && <p className="modal-error">{error}</p>}
+            <div className="modal-actions">
+              <button className="secondary-button" onClick={() => setSharingDocument(null)}>Close</button>
+              <button className="primary-button" disabled={creatingInvitation} onClick={() => void handleCreateInvitation()}>
+                {creatingInvitation ? <LoaderCircle className="spin" size={17} /> : <Share2 size={17} />}
+                Generate invitation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showCreateModal && (
         <div className="modal-backdrop" onClick={() => setShowCreateModal(false)}>
           <div className="create-modal" onClick={(event) => event.stopPropagation()}>
@@ -446,12 +591,67 @@ function DashboardPage() {
   );
 }
 
+
+function InvitationPage() {
+  const { token } = useParams<{ token: string }>();
+  const navigate = useNavigate();
+  const [message, setMessage] = useState("Accepting your invitation...");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const accept = async () => {
+      if (!token) {
+        setMessage("Invitation link is invalid.");
+        setFailed(true);
+        return;
+      }
+
+      try {
+        const result = await documentService.acceptInvitation(token);
+        if (cancelled) return;
+        setMessage("Invitation accepted. Opening document...");
+        navigate(`/documents/${result.documentId}`, { replace: true });
+      } catch (err) {
+        if (cancelled) return;
+        setMessage(
+          err instanceof Error ? err.message : "Unable to accept invitation."
+        );
+        setFailed(true);
+      }
+    };
+
+    void accept();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, navigate]);
+
+  return (
+    <main className="login-page">
+      <section className="login-card">
+        <div className="login-heading">
+          <span className="login-eyebrow">SYNCDOC INVITATION</span>
+          <h1>{failed ? "Invitation unavailable" : "Joining document"}</h1>
+          <p>{message}</p>
+        </div>
+        {failed && (
+          <button className="primary-button" onClick={() => navigate("/dashboard")}>
+            Go to dashboard
+          </button>
+        )}
+      </section>
+    </main>
+  );
+}
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
   const token = sessionStorage.getItem("syncdoc_token");
   const user = sessionStorage.getItem("syncdoc_user");
 
   if (!token || !user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   try {
@@ -460,7 +660,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     sessionStorage.removeItem("syncdoc_token");
     sessionStorage.removeItem("syncdoc_user");
 
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   return <>{children}</>;
@@ -493,6 +693,15 @@ function App() {
   }
 />
 
+        {/* Invitation acceptance */}
+        <Route
+          path="/invite/:token"
+          element={
+            <ProtectedRoute>
+              <InvitationPage />
+            </ProtectedRoute>
+          }
+        />
         {/* Authentication page */}
 <Route path="/login" element={<LoginPage />} />
 

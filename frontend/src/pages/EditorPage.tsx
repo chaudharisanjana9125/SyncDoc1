@@ -45,7 +45,7 @@ import {
   Paintbrush,
 } from "lucide-react";
 
-import { documentService } from "../services/document.service";
+import { documentService, type DocumentAccessRole } from "../services/document.service";
 import { astToTiptap } from "../utils/ast-converter";
 import { SyncDocWebSocketProvider, type SyncConnectionStatus } from "../services/syncdoc-websocket.provider";
 import "./EditorPage.css";
@@ -55,6 +55,7 @@ export default function EditorPage() {
   const navigate = useNavigate();
 
   const [title, setTitle] = useState("");
+  const [accessRole, setAccessRole] = useState<DocumentAccessRole>("viewer");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -228,6 +229,11 @@ export default function EditorPage() {
     },
   });
 
+  // Keep viewer access strictly read-only.
+  useEffect(() => {
+    editor?.setEditable(accessRole !== "viewer");
+  }, [editor, accessRole]);
+
   // Load document metadata and initialize the shared Yjs document.
   useEffect(() => {
     let cancelled = false;
@@ -246,6 +252,9 @@ export default function EditorPage() {
         if (cancelled) return;
 
         setTitle(documentData.title);
+        const role = documentData.accessRole ?? "viewer";
+        setAccessRole(role);
+        collaboration.provider.setReadOnly(role === "viewer");
 
         // Convert the existing AST into an initial Yjs seed.
         // The server decides whether this seed is accepted or an
@@ -284,6 +293,7 @@ export default function EditorPage() {
   // Save document changes automatically with version tracking.
   useEffect(() => {
     if (
+      accessRole === "viewer" ||
       !dirty ||
       saving ||
       !loadedRef.current ||
@@ -323,7 +333,7 @@ export default function EditorPage() {
         clearTimeout(timerRef.current);
       }
     };
-  }, [dirty, title, editor, documentId, changeVersion, saving]);
+  }, [dirty, title, editor, documentId, changeVersion, saving, accessRole]);
 
   function adjustIndent(change: number) {
     if (!editor) return;
@@ -369,7 +379,7 @@ export default function EditorPage() {
   }, [editor]);
 
   const saveNow = useCallback(async () => {
-    if (!documentId || !loadedRef.current) return;
+    if (!documentId || !loadedRef.current || accessRole === "viewer") return;
 
     const version = changeVersionRef.current;
 
@@ -387,7 +397,7 @@ export default function EditorPage() {
     } finally {
       setSaving(false);
     }
-  }, [documentId, title]);
+  }, [documentId, title, accessRole]);
 
   function downloadFile(filename: string, content: string, type: string) {
     const blob = new Blob([content], { type });
@@ -707,6 +717,7 @@ export default function EditorPage() {
           <input
             className="editor-title-input"
             value={title}
+            readOnly={accessRole === "viewer"}
             onChange={(event) => {
               setTitle(event.target.value);
               changeVersionRef.current += 1;

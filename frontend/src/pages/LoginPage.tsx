@@ -1,12 +1,13 @@
 
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { GoogleLogin, type CredentialResponse } from "@react-oauth/google";
 import { authService } from "../services/auth.service";
 import "./LoginPage.css";
 
 function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -29,7 +30,8 @@ function LoginPage() {
       sessionStorage.setItem("syncdoc_token", result.token);
       sessionStorage.setItem("syncdoc_user", JSON.stringify(result.user));
 
-      navigate("/dashboard");
+      const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+      navigate(from ? `${from.pathname ?? "/dashboard"}${from.search ?? ""}` : "/dashboard", { replace: true });
     } catch (err) {
       setError(
         err instanceof Error

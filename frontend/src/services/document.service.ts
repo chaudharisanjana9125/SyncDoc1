@@ -61,7 +61,10 @@ export interface ASTNode {
   children?: ASTNode[];
 }
 
+export type DocumentAccessRole = "owner" | "editor" | "viewer";
+
 export interface ASTDocument {
+  accessRole?: DocumentAccessRole;
   _id?: string;
   documentId: string;
   title: string;
@@ -86,6 +89,11 @@ async function request<T>(
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...(sessionStorage.getItem("syncdoc_token")
+        ? {
+            Authorization: `Bearer ${sessionStorage.getItem("syncdoc_token")}`,
+          }
+        : {}),
       ...options.headers,
     },
   });
@@ -99,6 +107,13 @@ async function request<T>(
   return result.data;
 }
 
+export interface DocumentInvitation {
+  documentId: string;
+  title: string;
+  token: string;
+  role: "editor" | "viewer";
+  expiresAt: string;
+}
 export const documentService = {
   getAll: () => request<ASTDocument[]>(""),
 
@@ -125,6 +140,45 @@ export const documentService = {
       method: "PUT",
       body: JSON.stringify(updates),
     }),
+  getShared: () => request<ASTDocument[]>("/shared"),
+
+  createInvitation: (documentId: string, role: "editor" | "viewer") =>
+    request<DocumentInvitation>(`/${encodeURIComponent(documentId)}/invitations`, {
+      method: "POST",
+      body: JSON.stringify({ role }),
+    }),
+
+  acceptInvitation: (token: string) =>
+    request<{ documentId: string; title: string; role: "editor" | "viewer" }>(
+      "/invitations/accept",
+      {
+        method: "POST",
+        body: JSON.stringify({ token }),
+      }
+    ),
+
+  revokeInvitation: (documentId: string, token: string) =>
+    request<{ success: boolean; message: string }>(
+      `/${encodeURIComponent(documentId)}/invitations/${encodeURIComponent(token)}`,
+      { method: "DELETE" }
+    ),
+
+  share: (
+    documentId: string,
+    email: string,
+    role: "editor" | "viewer"
+  ) =>
+    request<ASTDocument>(`/${encodeURIComponent(documentId)}/share`, {
+      method: "POST",
+      body: JSON.stringify({ email, role }),
+    }),
+
+  removeCollaborator: (documentId: string, collaboratorUserId: string) =>
+    request<ASTDocument>(
+      `/${encodeURIComponent(documentId)}/share/${encodeURIComponent(collaboratorUserId)}`,
+      { method: "DELETE" }
+    ),
+
   delete: (documentId: string) =>
     request<{ success: boolean; message: string }>(
       `/${encodeURIComponent(documentId)}`,
