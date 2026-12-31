@@ -772,8 +772,6 @@ export default function EditorPage() {
               <button type="button" onClick={() => exportDocument("txt")}>Download as TXT</button>
               <button type="button" onClick={() => exportDocument("md")}>Download as Markdown</button>
               <button type="button" onClick={() => exportDocument("json")}>Download as JSON</button>
-              <button type="button" onClick={() => exportDocument("md")}>Download as Markdown</button>
-              <button type="button" onClick={() => exportDocument("json")}>Download as JSON</button>
               <button type="button" onClick={() => window.print()}>Print / Save as PDF</button>
             </div>
           </details>
@@ -813,10 +811,6 @@ export default function EditorPage() {
               <button type="button" onClick={insertTable}>Insert 3 × 3 table</button>
               <button type="button" onClick={insertChecklist}>Insert checklist</button>
               <button type="button" onClick={insertDate}>Insert current date</button>
-              <button type="button" onClick={insertImage}>Insert image from URL</button>
-              <button type="button" onClick={insertTable}>Insert 3 × 3 table</button>
-              <button type="button" onClick={insertChecklist}>Insert checklist</button>
-              <button type="button" onClick={insertDate}>Insert current date</button>
               <button type="button" onClick={() => editor?.chain().focus().setHorizontalRule().run()}>
                 Horizontal line
               </button>
@@ -831,7 +825,6 @@ export default function EditorPage() {
               <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>Heading 2</button>
               <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()}>Bulleted list</button>
               <button type="button" onClick={() => editor?.chain().focus().toggleOrderedList().run()}>Numbered list</button>
-              <button type="button" onClick={insertChecklist}>Checklist</button>
               <button type="button" onClick={insertChecklist}>Checklist</button>
             </div>
           </details>
