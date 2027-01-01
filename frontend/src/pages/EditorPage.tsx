@@ -43,11 +43,18 @@ import {
   Strikethrough,
   Highlighter,
   Paintbrush,
+  Users,
+  Lock,
+  LockOpen,
 } from "lucide-react";
 
 import { documentService, type DocumentAccessRole } from "../services/document.service";
 import { astToTiptap } from "../utils/ast-converter";
-import { SyncDocWebSocketProvider, type SyncConnectionStatus } from "../services/syncdoc-websocket.provider";
+import {
+  SyncDocWebSocketProvider,
+  type BlockLock,
+  type SyncConnectionStatus,
+} from "../services/syncdoc-websocket.provider";
 import "./EditorPage.css";
 
 export default function EditorPage() {
@@ -72,6 +79,12 @@ export default function EditorPage() {
   const [syncStatus, setSyncStatus] =
     useState<SyncConnectionStatus>("connecting");
   const [syncError, setSyncError] = useState("");
+  const [collaborators, setCollaborators] = useState<
+    Array<{ clientId: number; name: string; color: string }>
+  >([]);
+  const [blockLocks, setBlockLocks] = useState<BlockLock[]>([]);
+  const [selectedBlockId, setSelectedBlockId] = useState("");
+  const [lockError, setLockError] = useState("");
 
   const collaboration = useMemo(() => {
     if (!documentId) return null;
@@ -139,6 +152,50 @@ export default function EditorPage() {
       return {};
     }
   }, []);
+
+  useEffect(() => {
+    if (!collaboration) return;
+
+    const { provider } = collaboration;
+
+    const updateCollaborators = () => {
+      const states = provider.awareness.getStates();
+      const active = Array.from(states.entries()).flatMap(
+        ([clientId, state]) => {
+          const user = state.user as
+            | { name?: unknown; color?: unknown }
+            | undefined;
+
+          if (!user || typeof user.name !== "string") return [];
+
+          return [{
+            clientId,
+            name: user.name,
+            color:
+              typeof user.color === "string"
+                ? user.color
+                : "#64748b",
+          }];
+        }
+      );
+
+      setCollaborators(active);
+    };
+
+    provider.awareness.on("change", updateCollaborators);
+    updateCollaborators();
+
+    const unsubscribeLocks = provider.onLocksChange(setBlockLocks);
+    const unsubscribeRejections = provider.onLockRejected((message) => {
+      setLockError(message);
+    });
+
+    return () => {
+      provider.awareness.off("change", updateCollaborators);
+      unsubscribeLocks();
+      unsubscribeRejections();
+    };
+  }, [collaboration]);
 
   const userColor = useMemo(() => {
     const palette = [
@@ -231,6 +288,22 @@ export default function EditorPage() {
         setChangeVersion((version) => version + 1);
         setDirty(true);
       }
+    },
+    onSelectionUpdate: ({ editor }) => {
+      const { $from } = editor.state.selection;
+      let blockId = "";
+
+      for (let depth = $from.depth; depth >= 0; depth -= 1) {
+        const candidate = $from.node(depth).attrs.id;
+
+        if (typeof candidate === "string" && candidate.trim()) {
+          blockId = candidate;
+          break;
+        }
+      }
+
+      setSelectedBlockId(blockId);
+      setLockError("");
     },
   });
 
@@ -780,6 +853,96 @@ export default function EditorPage() {
                   : "Disconnected"}
           </span>
         </div>
+
+        <div
+          className="editor-collaboration-presence"
+          title={collaborators.map((user) => user.name).join(", ") || "No active collaborators"}
+        >
+          <Users size={16} />
+          <span>{collaborators.length} online</span>
+          <div className="editor-collaborator-avatars">
+            {collaborators.slice(0, 4).map((user) => (
+              <span
+                key={user.clientId}
+                className="editor-collaborator-avatar"
+                style={{ backgroundColor: user.color }}
+                title={user.name}
+              >
+                {user.name.trim().charAt(0).toUpperCase() || "?"}
+              </span>
+            ))}
+            {collaborators.length > 4 && (
+              <span className="editor-collaborator-overflow">
+                +{collaborators.length - 4}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {(() => {
+          const selectedLock = blockLocks.find(
+            (item) => item.blockId === selectedBlockId
+          );
+          const ownsLock =
+            Boolean(selectedLock) &&
+            Boolean(currentUser.id) &&
+            selectedLock?.userId === currentUser.id;
+          const lockedByOther = Boolean(selectedLock) && !ownsLock;
+          const canRequestLock =
+            accessRole !== "viewer" &&
+            Boolean(selectedBlockId) &&
+            syncStatus === "connected";
+
+          return (
+            <div className="editor-block-lock">
+              <button
+                type="button"
+                className="editor-lock-button"
+                disabled={!canRequestLock || lockedByOther}
+                onClick={() => {
+                  if (!collaboration || !selectedBlockId) return;
+
+                  setLockError("");
+                  const sent = ownsLock
+                    ? collaboration.provider.unlockBlock(selectedBlockId)
+                    : collaboration.provider.lockBlock(selectedBlockId);
+
+                  if (!sent) {
+                    setLockError("Unable to send the block lock request.");
+                  }
+                }}
+                title={
+                  !selectedBlockId
+                    ? "Select a document block first"
+                    : ownsLock
+                      ? "Unlock selected block"
+                      : lockedByOther
+                        ? "This block is locked by another collaborator"
+                        : "Lock selected block"
+                }
+              >
+                {ownsLock ? <LockOpen size={15} /> : <Lock size={15} />}
+                <span>
+                  {ownsLock
+                    ? "Unlock block"
+                    : lockedByOther
+                      ? "Block locked"
+                      : "Lock block"}
+                </span>
+              </button>
+              {selectedLock && (
+                <span className="editor-lock-status">
+                  {ownsLock ? "Locked by you" : "Held by another user"}
+                </span>
+              )}
+              {lockError && (
+                <span className="editor-lock-error" role="status">
+                  {lockError}
+                </span>
+              )}
+            </div>
+          );
+        })()}
       </header>
 
       <section className="editor-workspace">

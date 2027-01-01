@@ -1,4 +1,4 @@
-import * as Y from "yjs";
+﻿import * as Y from "yjs";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
@@ -14,6 +14,34 @@ type StatusHandler = (
   status: SyncConnectionStatus,
   message?: string
 ) => void;
+
+export interface BlockLock {
+  blockId: string;
+  userId: string;
+  lockedAt: number;
+}
+
+type LocksChangeHandler = (locks: BlockLock[]) => void;
+type LockRejectedHandler = (
+  message: string,
+  currentLock?: BlockLock
+) => void;
+
+function isBlockLock(value: unknown): value is BlockLock {
+  if (!value || typeof value !== "object") return false;
+
+  const lock = value as Record<string, unknown>;
+
+  return (
+    typeof lock.blockId === "string" &&
+    lock.blockId.trim().length > 0 &&
+    typeof lock.userId === "string" &&
+    lock.userId.trim().length > 0 &&
+    typeof lock.lockedAt === "number" &&
+    Number.isFinite(lock.lockedAt) &&
+    lock.lockedAt >= 0
+  );
+}
 
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -50,6 +78,10 @@ export class SyncDocWebSocketProvider {
   private pendingMessages: ArrayBuffer[] = [];
   private seedState: Uint8Array | null = null;
 
+  private readonly locks = new Map<string, BlockLock>();
+  private readonly lockHandlers = new Set<LocksChangeHandler>();
+  private readonly lockRejectedHandlers = new Set<LockRejectedHandler>();
+
   readonly documentId: string;
   readonly doc: Y.Doc;
   private readonly onStatus?: StatusHandler;
@@ -70,6 +102,76 @@ export class SyncDocWebSocketProvider {
 
   setReadOnly(readOnly: boolean): void {
     this.readOnly = readOnly;
+  }
+
+  getLocks(): BlockLock[] {
+    return Array.from(this.locks.values());
+  }
+
+  getBlockLock(blockId: string): BlockLock | undefined {
+    return this.locks.get(blockId);
+  }
+
+  onLocksChange(handler: LocksChangeHandler): () => void {
+    this.lockHandlers.add(handler);
+    handler(this.getLocks());
+
+    return () => {
+      this.lockHandlers.delete(handler);
+    };
+  }
+
+  onLockRejected(handler: LockRejectedHandler): () => void {
+    this.lockRejectedHandlers.add(handler);
+
+    return () => {
+      this.lockRejectedHandlers.delete(handler);
+    };
+  }
+
+  lockBlock(blockId: string): boolean {
+    return this.sendLockRequest("lock", blockId);
+  }
+
+  unlockBlock(blockId: string): boolean {
+    return this.sendLockRequest("unlock", blockId);
+  }
+
+  private sendLockRequest(
+    type: "lock" | "unlock",
+    blockId: string
+  ): boolean {
+    const socket = this.socket;
+
+    if (
+      !blockId.trim() ||
+      this.readOnly ||
+      !this.registered ||
+      !socket ||
+      socket.readyState !== WebSocket.OPEN
+    ) {
+      return false;
+    }
+
+    socket.send(JSON.stringify({ type, blockId }));
+    return true;
+  }
+
+  private notifyLocksChange(): void {
+    const locks = this.getLocks();
+
+    for (const handler of this.lockHandlers) {
+      handler(locks);
+    }
+  }
+
+  private notifyLockRejected(
+    message: string,
+    currentLock?: BlockLock
+  ): void {
+    for (const handler of this.lockRejectedHandlers) {
+      handler(message, currentLock);
+    }
   }
 
   connect(seedState: Uint8Array): void {
@@ -155,6 +257,59 @@ export class SyncDocWebSocketProvider {
     if (message.type === "registered") {
       this.registered = true;
       this.sendLocalAwareness();
+      return;
+    }
+
+    if (message.type === "lock-state") {
+      if (!Array.isArray(message.locks)) return;
+
+      this.locks.clear();
+
+      for (const value of message.locks) {
+        if (isBlockLock(value)) {
+          this.locks.set(value.blockId, value);
+        }
+      }
+
+      this.notifyLocksChange();
+      return;
+    }
+
+    if (message.type === "block-locked") {
+      if (!isBlockLock(message.lock)) return;
+
+      this.locks.set(message.lock.blockId, message.lock);
+      this.notifyLocksChange();
+      return;
+    }
+
+    if (message.type === "block-unlocked") {
+      if (typeof message.blockId !== "string") return;
+
+      this.locks.delete(message.blockId);
+      this.notifyLocksChange();
+      return;
+    }
+
+    if (
+      message.type === "lock-rejected" ||
+      message.type === "unlock-rejected"
+    ) {
+      const currentLock = isBlockLock(message.currentLock)
+        ? message.currentLock
+        : undefined;
+
+      if (currentLock) {
+        this.locks.set(currentLock.blockId, currentLock);
+        this.notifyLocksChange();
+      }
+
+      this.notifyLockRejected(
+        typeof message.message === "string"
+          ? message.message
+          : "The block lock request was rejected.",
+        currentLock
+      );
       return;
     }
 
@@ -338,6 +493,9 @@ export class SyncDocWebSocketProvider {
     }
 
     this.pendingMessages = [];
+    this.locks.clear();
+    this.lockHandlers.clear();
+    this.lockRejectedHandlers.clear();
     this.awareness.destroy();
     this.doc.destroy();
   }

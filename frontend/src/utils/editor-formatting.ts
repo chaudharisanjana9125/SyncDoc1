@@ -1,4 +1,4 @@
-import { Extension } from "@tiptap/core";
+﻿import { Extension } from "@tiptap/core";
 
 const EditorFormatting = Extension.create({
   name: "editorFormatting",
@@ -34,6 +34,36 @@ const EditorFormatting = Extension.create({
                     "data-paragraph-style": attributes.paragraphStyle,
                     class: `paragraph-style-${attributes.paragraphStyle}`,
                   }
+                : {},
+          },
+        },
+      },
+      {
+        types: [
+          "paragraph",
+          "heading",
+          "codeBlock",
+          "blockquote",
+          "bulletList",
+          "orderedList",
+          "listItem",
+          "image",
+          "horizontalRule",
+          "table",
+          "tableRow",
+          "tableCell",
+          "tableHeader",
+          "taskList",
+          "taskItem",
+        ],
+        attributes: {
+          id: {
+            default: null,
+            parseHTML: (element) =>
+              element.getAttribute("data-block-id"),
+            renderHTML: (attributes) =>
+              attributes.id
+                ? { "data-block-id": String(attributes.id) }
                 : {},
           },
         },

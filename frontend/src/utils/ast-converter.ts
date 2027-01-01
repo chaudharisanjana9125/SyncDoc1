@@ -1,4 +1,4 @@
-import type { JSONContent } from "@tiptap/core";
+﻿import type { JSONContent } from "@tiptap/core";
 import type {
   ASTNode,
   ASTMark,
@@ -6,6 +6,11 @@ import type {
 } from "../services/document.service";
 
 const createId = () => crypto.randomUUID();
+
+function getNodeId(node: JSONContent): string {
+  const id = node.attrs?.id;
+  return typeof id === "string" && id.trim() ? id : createId();
+}
 
 function getText(node: JSONContent): string {
   if (node.type === "text") return node.text ?? "";
@@ -169,14 +174,20 @@ function convertListItem(node: JSONContent): ASTNode {
     : { text: getText(node), segments: getSegments(node) };
 
   return {
-    id: createId(),
+    id: getNodeId(node),
     type: "listItem",
     ...data,
+    children: (node.content ?? [])
+      .filter((child) =>
+        child.type === "bulletList" || child.type === "orderedList"
+      )
+      .map(convertNode)
+      .filter((child): child is ASTNode => child !== null),
   };
 }
 
 function convertNode(node: JSONContent): ASTNode | null {
-  const id = createId();
+  const id = getNodeId(node);
 
   switch (node.type) {
     case "heading":
@@ -285,7 +296,7 @@ function convertNode(node: JSONContent): ASTNode | null {
         children: (node.content ?? [])
           .filter((child) => child.type === "taskItem")
           .map((child): ASTNode => ({
-            id: createId(),
+            id: getNodeId(child),
             type: "taskItem",
             checked: Boolean(child.attrs?.checked),
             children: (child.content ?? [])
@@ -311,6 +322,7 @@ function astNodeToTiptap(node: ASTNode): JSONContent {
       return {
         type: "heading",
         attrs: {
+          id: node.id,
           level: node.level ?? 1,
           ...getFormattingAttrs(node),
         },
@@ -320,13 +332,14 @@ function astNodeToTiptap(node: ASTNode): JSONContent {
     case "paragraph":
       return {
         type: "paragraph",
-        attrs: getFormattingAttrs(node),
+        attrs: { id: node.id, ...getFormattingAttrs(node) },
         content: segmentsToTiptap(node.segments, node.text, node.marks),
       };
 
     case "quote":
       return {
         type: "blockquote",
+        attrs: { id: node.id },
         content: [{
           type: "paragraph",
           attrs: getFormattingAttrs(node),
@@ -337,27 +350,32 @@ function astNodeToTiptap(node: ASTNode): JSONContent {
     case "code":
       return {
         type: "codeBlock",
-        attrs: { language: node.language ?? "plaintext" },
+        attrs: { id: node.id, language: node.language ?? "plaintext" },
         content: node.text ? [{ type: "text", text: node.text }] : [],
       };
 
     case "list":
       return {
         type: node.ordered ? "orderedList" : "bulletList",
+        attrs: { id: node.id },
         content: (node.children ?? []).map((child) => ({
           type: "listItem",
-          content: [{
-            type: "paragraph",
-            attrs: getFormattingAttrs(child),
-            content: segmentsToTiptap(child.segments, child.text, child.marks),
-          }],
+          attrs: { id: child.id },
+          content: [
+            {
+              type: "paragraph",
+              attrs: getFormattingAttrs(child),
+              content: segmentsToTiptap(child.segments, child.text, child.marks),
+            },
+            ...(child.children ?? []).map(astNodeToTiptap),
+          ],
         })),
       };
 
     case "listItem":
       return {
         type: "paragraph",
-        attrs: getFormattingAttrs(node),
+        attrs: { id: node.id, ...getFormattingAttrs(node) },
         content: segmentsToTiptap(node.segments, node.text, node.marks),
       };
 
@@ -365,6 +383,7 @@ function astNodeToTiptap(node: ASTNode): JSONContent {
       return {
         type: "image",
         attrs: {
+          id: node.id,
           src: node.src ?? "",
           alt: node.alt ?? null,
           title: node.title ?? null,
@@ -373,17 +392,19 @@ function astNodeToTiptap(node: ASTNode): JSONContent {
       };
 
     case "horizontalRule":
-      return { type: "horizontalRule" };
+      return { type: "horizontalRule", attrs: { id: node.id } };
 
     case "table":
       return {
         type: "table",
+        attrs: { id: node.id },
         content: (node.children ?? []).map(astNodeToTiptap),
       };
 
     case "tableRow":
       return {
         type: "tableRow",
+        attrs: { id: node.id },
         content: (node.children ?? []).map(astNodeToTiptap),
       };
 
@@ -391,6 +412,7 @@ function astNodeToTiptap(node: ASTNode): JSONContent {
       return {
         type: node.header ? "tableHeader" : "tableCell",
         attrs: {
+          id: node.id,
           colspan: node.colspan ?? 1,
           rowspan: node.rowspan ?? 1,
         },
@@ -400,13 +422,14 @@ function astNodeToTiptap(node: ASTNode): JSONContent {
     case "taskList":
       return {
         type: "taskList",
+        attrs: { id: node.id },
         content: (node.children ?? []).map(astNodeToTiptap),
       };
 
     case "taskItem":
       return {
         type: "taskItem",
-        attrs: { checked: Boolean(node.checked) },
+        attrs: { id: node.id, checked: Boolean(node.checked) },
         content: (node.children ?? []).map(astNodeToTiptap),
       };
   }

@@ -1,4 +1,4 @@
-import mongoose, { Schema } from "mongoose";
+﻿import mongoose, { Schema } from "mongoose";
 import type {
   ASTMark,
   ASTNodeType,
@@ -147,6 +147,7 @@ const contentBlockTypes = new Set<ASTNodeType>([
 
 const allowedChildren: Partial<Record<ASTNodeType, ASTNodeType[]>> = {
   list: ["listItem"],
+  listItem: ["list"],
   table: ["tableRow"],
   tableRow: ["tableCell"],
   tableCell: [...contentBlockTypes],

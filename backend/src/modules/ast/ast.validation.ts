@@ -91,6 +91,7 @@ const listItemSchema = z.object({
   text: z.string(),
   marks: marksSchema,
   segments: segmentsSchema,
+  children: childNodesSchema.optional(),
 }).strict();
 
 const listSchema = z.object({

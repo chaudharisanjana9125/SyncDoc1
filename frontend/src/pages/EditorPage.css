@@ -1050,3 +1050,120 @@
 .document-editor-content ol ol {
   list-style-type: lower-alpha !important;
 }
+
+/* Collaborator presence and block locking */
+.editor-collaboration-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  color: var(--text-secondary, #64748b);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.editor-collaborator-avatars {
+  display: inline-flex;
+  align-items: center;
+  padding-left: 3px;
+}
+
+.editor-collaborator-avatar,
+.editor-collaborator-overflow {
+  width: 25px;
+  height: 25px;
+  margin-left: -4px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--bg-secondary, #fff);
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.editor-collaborator-overflow {
+  background: #64748b;
+}
+
+.editor-block-lock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.editor-lock-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary, #334155);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.editor-lock-button:hover:not(:disabled) {
+  background: rgba(139, 92, 246, 0.09);
+  border-color: #a78bfa;
+  color: #7c3aed;
+}
+
+.editor-lock-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.editor-lock-status,
+.editor-lock-error {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--text-secondary, #64748b);
+}
+
+.editor-lock-error {
+  color: #dc2626;
+}
+
+@media (max-width: 760px) {
+  .editor-collaboration-presence {
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  .editor-lock-button {
+    min-height: 31px;
+    padding: 0 7px;
+  }
+
+  .editor-lock-status,
+  .editor-lock-error {
+    display: none;
+  }
+}
+
+@media (max-width: 430px) {
+  .editor-collaboration-presence > span {
+    display: none;
+  }
+
+  .editor-collaborator-avatar,
+  .editor-collaborator-overflow {
+    width: 22px;
+    height: 22px;
+  }
+
+  .editor-lock-button span {
+    display: none;
+  }
+}
