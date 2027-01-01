@@ -1023,3 +1023,30 @@
 .collaboration-selection {
   border-radius: 2px;
 }
+
+/* Visible bullet and numbered list markers */
+.document-editor-content ul:not([data-type="taskList"]) {
+  list-style-type: disc !important;
+  list-style-position: outside;
+  padding-left: 32px;
+}
+
+.document-editor-content ol {
+  list-style-type: decimal !important;
+  list-style-position: outside;
+  padding-left: 32px;
+}
+
+.document-editor-content ul:not([data-type="taskList"]) li,
+.document-editor-content ol li {
+  display: list-item;
+  margin: 6px 0;
+}
+
+.document-editor-content ul:not([data-type="taskList"]) ul {
+  list-style-type: circle !important;
+}
+
+.document-editor-content ol ol {
+  list-style-type: lower-alpha !important;
+}

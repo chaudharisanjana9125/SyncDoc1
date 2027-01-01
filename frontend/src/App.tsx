@@ -61,6 +61,8 @@ function DashboardPage() {
   const [creatingInvitation, setCreatingInvitation] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [invitationLink, setInvitationLink] = useState("");
+  const [joiningInvitation, setJoiningInvitation] = useState(false);
 
 
   const loadDocuments = async () => {
@@ -140,6 +142,31 @@ function DashboardPage() {
       setCreatingInvitation(false);
     }
   };
+  const handleJoinInvitation = async () => {
+    const value = invitationLink.trim();
+    if (!value) {
+      setError("Paste an invitation link or invitation token.");
+      return;
+    }
+
+    try {
+      setJoiningInvitation(true);
+      setError("");
+      const match = value.match(/\/invite\/([^/?#]+)/i);
+      const token = match ? decodeURIComponent(match[1]) : value;
+      const result = await documentService.acceptInvitation(token);
+      const refreshed = await documentService.getShared();
+      setSharedDocuments(refreshed);
+      setInvitationLink("");
+      setNotice("You joined the shared document successfully.");
+      navigate(`/documents/${result.documentId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to join this document. Check the invitation link.");
+    } finally {
+      setJoiningInvitation(false);
+    }
+  };
+
   const handleCreateDocument = async () => {
     const title = newTitle.trim();
 
@@ -309,6 +336,32 @@ function DashboardPage() {
                   <span className="eyebrow">COLLABORATION</span>
                   <h1>Shared Documents</h1>
                   <p>Documents shared with you and your collaborators.</p>
+                </div>
+              </div>
+              <div className="join-invitation-panel">
+                <div>
+                  <h3>Join a shared document</h3>
+                  <p>Paste the invitation link or token shared with you.</p>
+                </div>
+                <div className="join-invitation-controls">
+                  <input
+                    type="text"
+                    value={invitationLink}
+                    onChange={(event) => setInvitationLink(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") void handleJoinInvitation();
+                    }}
+                    placeholder="Paste invitation link or token"
+                    aria-label="Invitation link or token"
+                  />
+                  <button
+                    className="primary-button"
+                    onClick={() => void handleJoinInvitation()}
+                    disabled={joiningInvitation || !invitationLink.trim()}
+                  >
+                    {joiningInvitation ? <LoaderCircle className="spin" size={17} /> : <Share2 size={17} />}
+                    {joiningInvitation ? "Joining..." : "Join document"}
+                  </button>
                 </div>
               </div>
               {loading ? (
